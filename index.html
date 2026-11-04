@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DoseDupla Protótipo</title>
+<meta name="description" content="Protótipo navegável do DoseDupla, aplicativo de gestão e acompanhamento de medicamentos.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
+      <div>
+        <strong>DoseDupla</strong>
+        <small>Protótipo navegável · E3 · v1.0</small>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Seções do protótipo">
+      <button role="tab" id="tab-proto" data-view="proto" aria-selected="true">Protótipo</button>
+      <button role="tab" id="tab-trace" data-view="trace" aria-selected="false">Telas e rastreabilidade</button>
+      <button role="tab" id="tab-valid" data-view="valid" aria-selected="false">Validação</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="view-proto" class="view view-proto" role="tabpanel" aria-labelledby="tab-proto">
+    <div class="stage">
+      <div class="phone" id="phone">
+        <div class="phone-bar" aria-hidden="true"><span id="phone-clock">--:--</span><span class="phone-notch"></span><span>4G ▮▮▮</span></div>
+        <div id="app" class="app" aria-live="polite"></div>
+        <div id="sheet" class="sheet-layer" hidden></div>
+        <div id="toast" class="toast" role="status" hidden></div>
+        <span id="screen-badge" class="screen-badge"></span>
+      </div>
+    </div>
+
+    <aside class="panel" aria-label="Painel do protótipo">
+      <section class="card" id="screen-info"></section>
+
+      <section class="card">
+        <h2 class="card-title">Ir para uma tela</h2>
+        <div id="jump" class="jump"></div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">Controles da demonstração</h2>
+        <label class="ctl-row" for="sim-on">
+          <input type="checkbox" id="sim-on">
+          <span>Simular horário do dia</span>
+        </label>
+        <div class="sim" id="sim-box">
+          <input type="range" id="sim-range" min="0" max="1439" step="5" aria-label="Horário simulado">
+          <output id="sim-out" for="sim-range">--:--</output>
+        </div>
+        <p class="hint">Avance o relógio para ver doses pendentes virarem atrasadas (RN03).</p>
+        <label class="ctl-row" for="badge-on">
+          <input type="checkbox" id="badge-on" checked>
+          <span>Mostrar código da tela no celular</span>
+        </label>
+        <div class="reset-row">
+          <button class="btn-ghost" id="reset-btn" type="button">Restaurar dados de demonstração</button>
+        </div>
+      </section>
+    </aside>
+  </section>
+
+  <section id="view-trace" class="view doc" role="tabpanel" aria-labelledby="tab-trace" hidden></section>
+  <section id="view-valid" class="view doc" role="tabpanel" aria-labelledby="tab-valid" hidden></section>
+</main>
+
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
