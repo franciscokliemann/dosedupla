@@ -784,6 +784,15 @@
   }
   $$('.tabs [role="tab"]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 
+  // Tema: claro por padrão; o botão alterna e a escolha fica salva no navegador.
+  function applyTheme() {
+    const dark = prefs.theme === 'dark';
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    $('#theme-btn').textContent = dark ? 'Tema claro' : 'Tema escuro';
+  }
+  $('#theme-btn').addEventListener('click', () => { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; savePrefs(); applyTheme(); });
+  applyTheme();
+
   renderTrace();
   renderValid();
   setView(['proto', 'trace', 'valid'].includes(prefs.view) ? prefs.view : 'proto');
