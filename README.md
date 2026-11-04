@@ -3,7 +3,7 @@
 Protótipo do **DoseDupla**, aplicativo Android de gestão e acompanhamento de medicamentos para pacientes e cuidadores.
 Trabalho Final de Engenharia de Software — Sistemas de Informação, Unochapecó, 2026.
 
-**Acessar o protótipo:** https://SEU-USUARIO.github.io/dosedupla/
+**Acessar o protótipo:** https://franciscokliemann.github.io/dosedupla/
 
 ## O que tem na página
 
@@ -14,10 +14,10 @@ Trabalho Final de Engenharia de Software — Sistemas de Informação, Unochapec
 ## Estrutura
 
 ```
-index.html        página do protótipo
-css/styles.css    estilos
-js/data.js        catálogo, requisitos, telas e dados de demonstração
-js/app.js         regras de negócio e telas
+index.html    página do protótipo
+styles.css    estilos
+data.js       catálogo, requisitos, telas e dados de demonstração
+app.js        regras de negócio e telas
 ```
 
 Feito em HTML, CSS e JavaScript, sem dependências. Os dados ficam salvos no navegador de quem acessa.
