@@ -18,7 +18,12 @@
 
   /* ================= Estado e persistência (RNF02) ================= */
   let S = read(KEY);
-  if (!S || S.v !== 1) S = D.seed();
+  if (S && S.v === 1) { // migra dados da v1 sem perder cadastros; o histórico começa hoje
+    S.links.forEach(l => { l.perm = l.perm || 'consultar'; });
+    S.meds.forEach(m => { m.since = m.since || D.ymd(new Date()); });
+    S.rx = []; S.v = 2;
+  }
+  if (!S || S.v !== 2) S = D.seed();
   const save = () => write(KEY, S);
   const prefs = Object.assign({ view: 'proto', badge: true }, read(UIKEY) || {});
   const savePrefs = () => write(UIKEY, prefs);
@@ -34,6 +39,7 @@
   function age(birth) { const b = new Date(birth + 'T12:00'), n = now(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--; return a; }
   const initials = n => n.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase();
   const first = n => n.split(' ')[0];
+  const br = ymd => ymd.split('-').reverse().join('/');
   function nextId(p) { S.seq = (S.seq || 100) + 1; return p + S.seq; }
 
   /* ================= Domínio ================= */
@@ -42,6 +48,19 @@
   const medsOf = pid => S.meds.filter(m => m.patientId === pid);
   const patientsOf = cid => S.links.filter(l => l.caregiverId === cid).map(l => user(l.patientId)).filter(Boolean);
   const caregiversOf = pid => S.links.filter(l => l.patientId === pid).map(l => user(l.caregiverId)).filter(Boolean);
+  const linkOf = (pid, cid) => S.links.find(l => l.patientId === pid && l.caregiverId === cid);
+  // Paciente da tela: o próprio paciente logado ou o paciente aberto pelo cuidador (nav.p.pid).
+  const target = () => { const u = me(); return !u ? null : u.role === 'paciente' ? u : user(nav.p.pid); };
+  // RN06: altera o tratamento só o próprio paciente ou o cuidador com permissão de gerenciar.
+  function canManage(pid) {
+    const u = me();
+    if (!u) return false;
+    if (u.role === 'paciente') return u.id === pid;
+    const l = linkOf(pid, u.id);
+    return !!l && l.perm === 'gerenciar';
+  }
+  const canView = pid => { const u = me(); return !!u && (u.id === pid || !!linkOf(pid, u.id)); };
+  const byText = log => log.by && log.by !== log.patientId && user(log.by) ? ' · por ' + esc(first(user(log.by).name)) : '';
   const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 
   function catalogKey(name) {
@@ -90,6 +109,36 @@
     };
   }
 
+  // RF10: doses dos últimos dias. Hoje entram só as que já passaram do horário.
+  // shortcut: usa os horários atuais de cada medicamento também nos dias passados; guardar o histórico de horários se a agenda mudar com frequência.
+  function historyOf(pid, days) {
+    const nm = nowMin(), nowIso = today() + 'T' + fmt(nm), out = [];
+    for (let i = 0; i < days; i++) {
+      const d = now(); d.setDate(d.getDate() - i);
+      const date = D.ymd(d), items = [];
+      medsOf(pid).forEach(m => {
+        if (m.since && m.since > date) return;
+        m.times.forEach(t => {
+          if (i === 0 && toMin(t) >= nm) return;
+          const log = S.logs.find(l => l.medId === m.id && l.date === date && l.time === t && l.takenAt <= nowIso);
+          items.push({ med: m, time: t, min: toMin(t), log: log });
+        });
+      });
+      items.sort((a, b) => a.min - b.min || a.med.name.localeCompare(b.med.name));
+      if (items.length) out.push({ i: i, d: d, items: items, taken: items.filter(x => x.log).length });
+    }
+    return out;
+  }
+
+  // RF11 + RN07: receita com validade ultrapassada é vencida.
+  const rxOf = pid => S.rx.filter(r => r.patientId === pid).sort((a, b) => a.validUntil.localeCompare(b.validUntil));
+  function rxStatus(r) {
+    const days = Math.round((new Date(r.validUntil + 'T12:00') - new Date(today() + 'T12:00')) / 864e5);
+    if (days < 0) return { cls: 'late', label: 'Vencida em ' + br(r.validUntil), expired: true };
+    if (days <= 15) return { cls: 'moderada', label: days === 0 ? 'Vence hoje' : 'Vence em ' + days + ' dia' + (days > 1 ? 's' : '') };
+    return { cls: 'ok', label: 'Válida até ' + br(r.validUntil) };
+  }
+
   /* ================= Navegação ================= */
   let nav = { id: S.sessionId ? (me().role === 'paciente' ? 'T03' : 'T09') : 'T01', p: {} };
   let stack = [];
@@ -113,7 +162,9 @@
     alert: '<path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
     user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m8-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"/>',
-    link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'
+    link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+    doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6M9 17h4"/>',
+    history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"/>'
   };
   const icon = n => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + I[n] + '</svg>';
 
@@ -137,7 +188,7 @@
     let state, action = '<span></span>';
     const data = ' data-med="' + d.med.id + '" data-time="' + d.time + '"';
     if (d.status === 'taken') {
-      state = '<span class="state ok">Tomada às ' + d.log.takenAt.slice(11, 16) + '</span>';
+      state = '<span class="state ok">Tomada às ' + d.log.takenAt.slice(11, 16) + byText(d.log) + '</span>';
       action = '<span class="check" aria-label="Tomada">✓</span>';
     } else if (d.status === 'late') {
       state = '<span class="state late">Atrasada há ' + ago(nm - d.min) + '</span>';
@@ -174,7 +225,7 @@
   V.T01 = function () {
     const list = S.users.map(u => '<button class="profile" data-act="login" data-id="' + u.id + '">' +
       '<span class="avatar' + (u.role === 'cuidador' ? ' care' : '') + '">' + esc(initials(u.name)) + '</span>' +
-      '<span class="grow"><strong>' + esc(u.name) + '</strong><span class="role-tag">' + (u.role === 'paciente' ? 'Paciente' : 'Cuidador') + '</span></span><span aria-hidden="true">›</span></button>').join('');
+      '<span class="grow"><strong>' + esc(u.name) + '</strong><span class="role-tag">' + (u.role === 'paciente' ? (u.assisted ? 'Paciente assistido' : 'Paciente') : 'Cuidador') + '</span></span><span aria-hidden="true">›</span></button>').join('');
     return '<div class="scr"><div class="hero"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span>' +
       '<h1>Cada dose no horário, com quem cuida junto.</h1><p>Organize seus medicamentos, confirme cada dose e deixe seu cuidador acompanhar o tratamento.</p></div>' +
       '<div class="eyebrow">Perfis salvos neste aparelho</div><div class="list">' + (list || '<p class="muted">Nenhum perfil ainda.</p>') + '</div>' +
@@ -215,24 +266,29 @@
       '<span class="avatar">' + esc(initials(u.name)) + '</span></div>' + body + '</div>';
   };
 
+  // Linha "Paciente: Maria" nas telas que o cuidador abre em nome do paciente.
+  const forWhom = p => me().role === 'cuidador' ? '<p class="small muted" style="margin:-.6em 0 0">Paciente: <strong>' + esc(p.name) + '</strong></p>' : '';
+
   V.T04 = function () {
-    const ms = medsOf(me().id).slice().sort((a, b) => a.name.localeCompare(b.name));
+    const p = target(), care = me().role === 'cuidador';
+    const ms = medsOf(p.id).slice().sort((a, b) => a.name.localeCompare(b.name));
     const items = ms.map(m => '<button class="med" data-act="edit" data-id="' + m.id + '" data-search="' + esc(norm(m.name)) + '">' +
       '<span class="med-ico">' + icon('pill') + '</span><span class="grow"><strong>' + esc(m.name) + '</strong>' +
       '<span class="small muted">' + esc(m.dose) + ' · ' + esc(m.form) + '</span><span class="times">' + m.times.map(t => '<span>' + t + '</span>').join('') + '</span></span><span aria-hidden="true">›</span></button>').join('');
-    return '<div class="scr">' + head('Medicamentos', { right: '<span class="pill">' + ms.length + '</span>' }) +
+    return '<div class="scr">' + head('Medicamentos', { back: care, right: '<span class="pill">' + ms.length + '</span>' }) + forWhom(p) +
       (ms.length ? '<input class="search" id="med-search" type="search" placeholder="Buscar medicamento" aria-label="Buscar medicamento"><div class="list" id="med-list">' + items + '</div><p class="small muted" id="med-none" hidden>Nenhum medicamento com esse nome.</p>'
-        : '<div class="empty"><strong>Sua lista está vazia</strong><span>Toque em + para cadastrar o primeiro medicamento.</span></div>') +
-      '<button class="fab" data-act="go" data-to="T05" aria-label="Adicionar medicamento">+</button></div>';
+        : '<div class="empty"><strong>' + (care ? 'Lista vazia' : 'Sua lista está vazia') + '</strong><span>Toque em + para cadastrar o primeiro medicamento.</span></div>') +
+      '<button class="fab" data-act="goP" data-to="T05" data-pid="' + p.id + '" aria-label="Adicionar medicamento">+</button></div>';
   };
 
   V.T05 = function () {
-    const editing = nav.p.id ? S.meds.find(m => m.id === nav.p.id) : null;
+    const p = target();
+    const editing = nav.p.id ? S.meds.find(m => m.id === nav.p.id && m.patientId === p.id) : null;
     const f = ui.form || (ui.form = editing ? { name: editing.name, dose: editing.dose, form: editing.form, times: editing.times.slice(), notes: editing.notes, newTime: '' }
       : { name: '', dose: '', form: 'Comprimido', times: [], notes: '', newTime: '08:00' });
     const e = ui.errs;
     const forms = ['Comprimido', 'Cápsula', 'Gotas', 'Xarope', 'Injeção', 'Pomada', 'Inalação'];
-    return '<div class="scr">' + head(editing ? 'Editar medicamento' : 'Novo medicamento', { back: true }) +
+    return '<div class="scr">' + head(editing ? 'Editar medicamento' : 'Novo medicamento', { back: true }) + forWhom(p) +
       field('f-mname', 'Nome do medicamento', input('f-mname', 'name', f.name, 'list="dd-catalog" autocomplete="off" placeholder="Ex.: Losartana"'), e.name, 'Sugestões vêm do catálogo do aplicativo.') +
       '<datalist id="dd-catalog">' + D.MEDS.map(c => '<option value="' + esc(c.name) + '">').join('') + '</datalist>' +
       '<div class="row2">' + field('f-dose', 'Dosagem', input('f-dose', 'dose', f.dose, 'placeholder="Ex.: 50 mg"'), e.dose) +
@@ -272,10 +328,15 @@
     return '<div class="scr">' + head('Cuidadores') +
       '<div class="code-card"><div class="small">Seu código de vínculo</div><div class="code" id="my-code">' + esc(u.code) + '</div>' +
       '<button class="btn sm" data-act="copyCode">Copiar código</button></div>' +
-      '<p class="small muted" style="margin:0">Passe este código para quem acompanha seu tratamento. A pessoa digita o código no DoseDupla, no perfil de cuidador, e passa a ver suas doses do dia.</p>' +
+      '<p class="small muted" style="margin:0">Passe este código para quem acompanha seu tratamento. A pessoa digita o código no DoseDupla, no perfil de cuidador, e passa a acompanhar suas doses.</p>' +
       '<div class="eyebrow">Vinculados a você (' + cs.length + ')</div>' +
-      (cs.length ? '<div class="list">' + cs.map(c => '<div class="profile"><span class="avatar care">' + esc(initials(c.name)) + '</span><span class="grow"><strong>' + esc(c.name) + '</strong><span class="role-tag">Cuidador</span></span>' +
-        '<button class="btn sm secondary" data-act="askUnlink" data-id="' + c.id + '">Remover</button></div>').join('') + '</div>'
+      (cs.length ? '<div class="list">' + cs.map(c => {
+        const perm = linkOf(u.id, c.id).perm, pb = (v, l) => '<button data-act="perm" data-id="' + c.id + '" data-v="' + v + '" aria-pressed="' + (perm === v) + '">' + l + '</button>';
+        return '<div class="profile care-row"><span class="avatar care">' + esc(initials(c.name)) + '</span><span class="grow"><strong>' + esc(c.name) + '</strong><span class="role-tag">Cuidador</span></span>' +
+          '<button class="btn sm secondary" data-act="askUnlink" data-id="' + c.id + '">Remover</button>' +
+          '<div class="perm"><span class="small muted" id="perm-' + c.id + '">Permissão</span><div class="seg" role="group" aria-labelledby="perm-' + c.id + '">' + pb('consultar', 'Consultar') + pb('gerenciar', 'Gerenciar') + '</div>' +
+          '<span class="small muted">' + (perm === 'gerenciar' ? 'Pode alterar medicamentos e receitas e registrar doses por você.' : 'Vê doses, histórico e receitas, sem alterar nada.') + '</span></div></div>';
+      }).join('') + '</div>'
         : '<div class="empty"><strong>Nenhum cuidador vinculado</strong><span>Quando alguém usar seu código, o nome aparece aqui.</span></div>') + '</div>';
   };
 
@@ -289,10 +350,19 @@
       (u.role === 'paciente' ? '<div class="menu-item"><span>Código de vínculo</span><strong class="mono">' + esc(u.code) + '</strong></div>' : '') + '</div>' +
       '<div class="field"><span class="lbl" id="fs-lbl">Tamanho do texto</span><div class="seg" role="group" aria-labelledby="fs-lbl">' +
       scale.map(s => '<button data-act="font" data-v="' + s[0] + '" aria-pressed="' + (S.fontScale === s[0]) + '">' + s[1] + '</button>').join('') + '</div></div>' +
-      '<div class="menu"><div class="menu-item"><span>Histórico de doses</span><span class="soon">Em breve</span></div><div class="menu-item"><span>Receitas médicas</span><span class="soon">Em breve</span></div></div>' +
-      '<p class="disclaimer">Privacidade: os dados ficam somente neste aparelho. Cuidadores veem apenas as doses do dia dos pacientes que compartilharam o código.</p>' +
+      (u.role === 'paciente' ? patientMenu(u) : '') +
+      '<p class="disclaimer">Privacidade: os dados ficam somente neste aparelho. Cuidadores veem doses, histórico e receitas apenas dos pacientes que compartilharam o código, e só alteram o tratamento com permissão de gerenciar.</p>' +
       '<button class="btn block secondary" data-act="logout">Trocar de perfil</button></div>';
   };
+
+  // Atalhos para histórico e receitas (substituem o antigo "Em breve").
+  function patientMenu(p) {
+    const h = historyOf(p.id, 7), tot = h.reduce((s, d) => s + d.items.length, 0), tk = h.reduce((s, d) => s + d.taken, 0);
+    const rs = rxOf(p.id), exp = rs.filter(r => rxStatus(r).expired).length;
+    const item = (to, ic, label, info) => '<button class="menu-item" data-act="goP" data-to="' + to + '" data-pid="' + p.id + '"><span class="mi-ico">' + icon(ic) + '</span><span class="grow">' + label + '</span><span class="small muted">' + info + '</span><span aria-hidden="true">›</span></button>';
+    return '<div class="menu">' + item('T12', 'history', 'Histórico de doses', tot ? Math.round(100 * tk / tot) + '% em 7 dias' : 'Sem doses') +
+      item('T13', 'doc', 'Receitas médicas', rs.length + (exp ? ' · ' + exp + ' vencida' + (exp > 1 ? 's' : '') : '')) + '</div>';
+  }
 
   V.T09 = function () {
     const u = me(), ps = patientsOf(u.id);
@@ -304,13 +374,15 @@
         '<span class="patient-top"><span class="avatar">' + esc(initials(x.p.name)) + '</span><span style="flex:1;min-width:0"><strong>' + esc(x.p.name) + '</strong><br><span class="small muted">' + age(x.p.birth) + ' anos · ' + medsOf(x.p.id).length + ' medicamentos</span></span><span aria-hidden="true">›</span></span>' +
         '<span class="bar" role="img" aria-label="' + x.c.taken + ' de ' + x.c.total + ' doses tomadas"><i style="width:' + (x.c.total ? Math.round(100 * x.c.taken / x.c.total) : 0) + '%"></i></span>' +
         '<span class="stat-row" style="margin:0">' + (x.c.late ? '<span class="pill late">' + x.c.late + ' atrasada' + (x.c.late > 1 ? 's' : '') + '</span>' : '<span class="pill ok">Sem atrasos</span>') +
-        '<span class="pill">' + x.c.taken + '/' + x.c.total + ' tomadas</span>' + (nx ? '<span class="pill">Próxima ' + nx.time + '</span>' : '') + '</span></button>';
+        '<span class="pill">' + x.c.taken + '/' + x.c.total + ' tomadas</span>' + (nx ? '<span class="pill">Próxima ' + nx.time + '</span>' : '') +
+        '<span class="pill leve">' + (linkOf(x.p.id, u.id).perm === 'gerenciar' ? 'Gerencia' : 'Só consulta') + '</span>' + (x.p.assisted ? '<span class="pill">Assistido</span>' : '') + '</span></button>';
     }).join('');
     return '<div class="scr"><div class="scr-head"><div style="flex:1"><div class="eyebrow">Painel do cuidador</div><h1>Olá, ' + esc(first(u.name)) + '</h1></div><span class="avatar care">' + esc(initials(u.name)) + '</span></div>' +
       (lateTotal ? '<div class="banner late">' + icon('alert') + '<div class="grow"><strong>' + lateTotal + (lateTotal > 1 ? ' doses atrasadas' : ' dose atrasada') + ' agora</strong>Toque no paciente para ver quais.</div></div>' : (ps.length ? '<div class="banner info"><div class="grow"><strong>Nenhuma dose atrasada</strong>Todos os pacientes estão em dia até agora.</div></div>' : '')) +
       '<div class="eyebrow">Pacientes que você acompanha (' + ps.length + ')</div>' +
       (ps.length ? '<div class="list">' + cards + '</div>' : '<div class="empty"><strong>Nenhum paciente vinculado</strong><span>Peça ao paciente o código de vínculo que aparece no app dele.</span></div>') +
-      '<button class="btn block secondary" data-act="go" data-to="T10">' + icon('link').replace('<svg', '<svg width="18" height="18"') + 'Vincular paciente</button></div>';
+      '<button class="btn block secondary" data-act="go" data-to="T10">' + icon('link').replace('<svg', '<svg width="18" height="18"') + 'Vincular paciente</button>' +
+      '<button class="btn block secondary" data-act="go" data-to="T15">' + icon('user').replace('<svg', '<svg width="18" height="18"') + 'Cadastrar paciente assistido</button></div>';
   };
 
   V.T10 = function () {
@@ -319,30 +391,108 @@
       '<p class="muted" style="margin:0">Digite o código que aparece na tela <strong>Cuidadores</strong> do aplicativo do paciente.</p>' +
       field('f-code', 'Código de vínculo', input('f-code', 'code', f.code, 'placeholder="DD-XXXXX" autocomplete="off" autocapitalize="characters" maxlength="8" style="font-family:var(--f-mono);font-size:1.3em;letter-spacing:.08em;text-transform:uppercase"'), ui.errs.code, 'Exemplo de demonstração: DD-7KQ4M ou DD-3HX9P.') +
       '<button class="btn block" data-act="link">Vincular</button>' +
-      '<p class="disclaimer">Ao vincular, você verá os medicamentos e as doses do dia desse paciente. O paciente pode remover o vínculo a qualquer momento.</p></div>';
+      '<p class="disclaimer">Ao vincular, você passa a consultar as doses, o histórico e as receitas desse paciente. Para alterar o tratamento ou registrar doses, o paciente precisa liberar a permissão de gerenciar. Ele pode remover o vínculo a qualquer momento.</p></div>';
   };
 
   V.T11 = function () {
     const p = user(nav.p.id);
     if (!p) return V.T09();
     const list = dosesOf(p.id), c = counts(list), ix = interactionsOf(p.id);
-    const link = S.links.find(l => l.patientId === p.id && l.caregiverId === S.sessionId);
-    const filt = { all: list, late: list.filter(d => d.status === 'late'), pending: list.filter(d => d.status === 'pending'), taken: list.filter(d => d.status === 'taken') }[ui.filter];
+    const link = linkOf(p.id, S.sessionId), manage = canManage(p.id);
+    const q = (to, ic, l) => '<button class="btn sm secondary" data-act="goP" data-to="' + to + '" data-pid="' + p.id + '">' + icon(ic).replace('<svg', '<svg width="16" height="16"') + l + '</button>';
+    const filt ={ all: list, late: list.filter(d => d.status === 'late'), pending: list.filter(d => d.status === 'pending'), taken: list.filter(d => d.status === 'taken') }[ui.filter];
     const fb = (k, l, n) => '<button data-act="filter" data-v="' + k + '" aria-pressed="' + (ui.filter === k) + '">' + l + ' ' + n + '</button>';
     return '<div class="scr">' + head(p.name, { back: true }) +
-      '<p class="small muted" style="margin:-.6em 0 0">' + age(p.birth) + ' anos · vinculado desde ' + (link ? link.since.split('-').reverse().join('/') : '—') + '</p>' +
+      '<p class="small muted" style="margin:-.6em 0 0">' + age(p.birth) + ' anos · vinculado desde ' + (link ? br(link.since) : '—') + ' · ' + (manage ? 'você gerencia' : 'somente consulta') + '</p>' +
+      '<div class="quick">' + (manage ? q('T04', 'pill', 'Remédios') : '') + q('T12', 'history', 'Histórico') + q('T13', 'doc', 'Receitas') + '</div>' +
+      (manage ? '' : '<div class="banner info"><div class="grow"><strong>Acesso para consulta</strong>Para registrar doses ou alterar o tratamento, peça ao paciente a permissão de gerenciar.</div></div>') +
       '<div class="panel-app summary">' + ring(c) + '<div><h2>' + c.taken + ' de ' + c.total + ' doses tomadas hoje</h2><div class="stat-row">' +
       (c.late ? '<span class="pill late">' + c.late + ' atrasada' + (c.late > 1 ? 's' : '') + '</span>' : '<span class="pill ok">Sem atrasos</span>') +
       (ix.length ? '<span class="pill moderada">' + ix.length + ' interaç' + (ix.length > 1 ? 'ões' : 'ão') + '</span>' : '') + '</div></div></div>' +
       '<div class="filters" role="group" aria-label="Filtrar doses">' + fb('all', 'Todas', c.total) + fb('late', 'Atrasadas', c.late) + fb('pending', 'Pendentes', c.pending) + fb('taken', 'Tomadas', c.taken) + '</div>' +
-      (filt.length ? doseGroups(filt, true) : '<div class="empty"><strong>' + (ui.filter === 'late' ? 'Nenhuma dose atrasada' : 'Nada por aqui') + '</strong></div>') +
+      (filt.length ? doseGroups(filt, !manage) : '<div class="empty"><strong>' + (ui.filter === 'late' ? 'Nenhuma dose atrasada' : 'Nada por aqui') + '</strong></div>') +
       (ix.length ? '<div class="eyebrow">Interações do catálogo</div>' + ix.map(x => ixCard(x.a.name, x.b.name, x.ix)).join('') + DISCLAIMER : '') + '</div>';
+  };
+
+  // RF10 — HU06
+  V.T12 = function () {
+    const p = target(), h = historyOf(p.id, 7), missedOnly = ui.filter === 'missed';
+    const tot = h.reduce((s, d) => s + d.items.length, 0), tk = h.reduce((s, d) => s + d.taken, 0);
+    const days = h.map(d => {
+      const rows = d.items.filter(x => !missedOnly || !x.log);
+      if (!rows.length) return '';
+      const label = d.i === 0 ? 'Hoje' : d.i === 1 ? 'Ontem' : d.d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
+      return '<details class="day"' + (d.i === 0 || missedOnly ? ' open' : '') + '><summary><strong class="grow">' + esc(label) + '</strong><span class="pill' + (d.taken === d.items.length ? ' ok' : ' late') + '">' + d.taken + '/' + d.items.length + '</span></summary>' +
+        rows.map(x => '<div class="hrow' + (x.log ? '' : ' miss') + '"><span class="t">' + x.time + '</span><span class="grow"><strong>' + esc(x.med.name) + '</strong> <span class="small muted">' + esc(x.med.dose) + '</span></span>' +
+          (x.log ? '<span class="state ok">Tomada ' + x.log.takenAt.slice(11, 16) + byText(x.log) + '</span>' : '<span class="state late">Não tomada</span>') + '</div>').join('') + '</details>';
+    }).join('');
+    const fb = (k, l) => '<button data-act="filter" data-v="' + k + '" aria-pressed="' + (ui.filter === k) + '">' + l + '</button>';
+    return '<div class="scr">' + head('Histórico de doses', { back: true }) + forWhom(p) +
+      (tot ? '<div class="panel-app summary">' + ring({ taken: tk, total: tot }) + '<div><h2>' + Math.round(100 * tk / tot) + '% das doses tomadas</h2><div class="stat-row"><span class="pill">Últimos 7 dias</span>' +
+        (tot - tk ? '<span class="pill late">' + (tot - tk) + ' não tomada' + (tot - tk > 1 ? 's' : '') + '</span>' : '<span class="pill ok">Nenhuma falha</span>') + '</div></div></div>' +
+        '<div class="filters" role="group" aria-label="Filtrar histórico">' + fb('all', 'Todas') + fb('missed', 'Não tomadas ' + (tot - tk)) + '</div>' +
+        (days || '<div class="empty"><strong>Nenhuma dose esquecida</strong></div>')
+        : '<div class="empty"><strong>Sem histórico ainda</strong><span>As doses aparecem aqui depois do horário previsto.</span></div>') +
+      '<p class="small muted" style="margin:0">Doses de hoje entram no histórico depois que passa o horário previsto.</p></div>';
+  };
+
+  // RF11 — RN07 — HU07
+  V.T13 = function () {
+    const p = target(), rs = rxOf(p.id), manage = canManage(p.id);
+    const exp = rs.filter(r => rxStatus(r).expired).length;
+    const cards = rs.map(r => {
+      const st = rxStatus(r), names = r.medIds.map(id => S.meds.find(m => m.id === id)).filter(Boolean).map(m => '<span>' + esc(m.name) + '</span>').join('');
+      const inner = '<span class="med-ico">' + icon('doc') + '</span><span class="grow"><strong>' + esc(r.doctor) + '</strong><span class="small muted">' + (r.crm ? esc(r.crm) + ' · ' : '') + 'emitida em ' + br(r.issued) + '</span>' +
+        '<span class="stat-row" style="margin:.3em 0 0"><span class="pill ' + st.cls + '">' + st.label + '</span></span>' + (names ? '<span class="times">' + names + '</span>' : '') +
+        (r.notes ? '<span class="small muted" style="display:block;margin-top:.3em">' + esc(r.notes) + '</span>' : '') + '</span>';
+      return manage ? '<button class="med" data-act="editRx" data-id="' + r.id + '">' + inner + '<span aria-hidden="true">›</span></button>' : '<div class="med">' + inner + '</div>';
+    }).join('');
+    return '<div class="scr">' + head('Receitas médicas', { back: true, right: '<span class="pill">' + rs.length + '</span>' }) + forWhom(p) +
+      (exp ? '<div class="banner late">' + icon('alert') + '<div class="grow"><strong>' + exp + (exp > 1 ? ' receitas vencidas' : ' receita vencida') + '</strong>Procure o médico para renovar antes que o medicamento acabe.</div></div>' : '') +
+      (rs.length ? '<div class="list">' + cards + '</div>' : '<div class="empty"><strong>Nenhuma receita cadastrada</strong><span>' + (manage ? 'Cadastre as receitas para acompanhar a validade.' : 'Quando houver receitas, elas aparecem aqui.') + '</span></div>') +
+      (manage ? '<button class="btn block" data-act="goP" data-to="T14" data-pid="' + p.id + '">Nova receita</button>' : '') +
+      '<p class="disclaimer">O DoseDupla ajuda a organizar as receitas, mas não substitui a receita original exigida pela farmácia.</p></div>';
+  };
+
+  V.T14 = function () {
+    const p = target(), ms = medsOf(p.id);
+    const editing = nav.p.id ? S.rx.find(r => r.id === nav.p.id && r.patientId === p.id) : null;
+    const f = ui.form || (ui.form = editing ? { doctor: editing.doctor, crm: editing.crm, issued: editing.issued, validUntil: editing.validUntil, medIds: editing.medIds.slice(), notes: editing.notes }
+      : { doctor: '', crm: '', issued: today(), validUntil: '', medIds: [], notes: '' });
+    const e = ui.errs;
+    return '<div class="scr">' + head(editing ? 'Editar receita' : 'Nova receita', { back: true }) + forWhom(p) +
+      field('f-doctor', 'Médico(a)', input('f-doctor', 'doctor', f.doctor, 'placeholder="Ex.: Dra. Carla Menezes"'), e.doctor) +
+      field('f-crm', 'CRM <span class="muted">(opcional)</span>', input('f-crm', 'crm', f.crm, 'placeholder="Ex.: CRM-SC 12345"')) +
+      '<div class="row2">' + field('f-issued', 'Data da receita', input('f-issued', 'issued', f.issued, 'type="date" max="' + today() + '"'), e.issued) +
+      field('f-valid', 'Válida até', input('f-valid', 'validUntil', f.validUntil, 'type="date"'), e.validUntil) + '</div>' +
+      '<div class="field' + (e.medIds ? ' invalid' : '') + '"><span class="lbl">Medicamentos da receita</span>' +
+      (ms.length ? '<div class="checks">' + ms.map(m => '<label class="check-row"><input type="checkbox" data-rxmed="' + m.id + '"' + (f.medIds.includes(m.id) ? ' checked' : '') + '><span>' + esc(m.name) + ' <span class="muted">' + esc(m.dose) + '</span></span></label>').join('') + '</div>'
+        : '<span class="small muted">Nenhum medicamento cadastrado para este paciente.</span>') +
+      (e.medIds ? '<span class="err">' + esc(e.medIds) + '</span>' : '') + '</div>' +
+      field('f-rxnotes', 'Observações <span class="muted">(opcional)</span>', '<textarea id="f-rxnotes" data-f="notes" placeholder="Ex.: uso contínuo">' + esc(f.notes) + '</textarea>') +
+      '<button class="btn block" data-act="saveRx">' + (editing ? 'Salvar alterações' : 'Salvar receita') + '</button>' +
+      (editing ? '<button class="btn block danger" data-act="askDeleteRx">Excluir receita</button>' : '') + '</div>';
+  };
+
+  // RF14 — HU09: o cuidador cadastra quem precisa de ajuda para usar o app.
+  V.T15 = function () {
+    const f = ui.form || (ui.form = { name: '', birth: '', phone: '' });
+    const e = ui.errs;
+    return '<div class="scr">' + head('Paciente assistido', { back: true }) +
+      '<p class="muted" style="margin:0">Cadastre quem precisa de ajuda para usar o aplicativo. Você fica vinculado com permissão de <strong>gerenciar</strong>: cadastra medicamentos e receitas e registra as doses por ele.</p>' +
+      field('f-name', 'Nome completo do paciente', input('f-name', 'name', f.name, 'autocomplete="off" placeholder="Ex.: José Santos"'), e.name) +
+      field('f-birth', 'Data de nascimento', input('f-birth', 'birth', f.birth, 'type="date" max="' + today() + '"'), e.birth) +
+      field('f-phone', 'Telefone <span class="muted">(opcional)</span>', input('f-phone', 'phone', f.phone, 'type="tel" inputmode="tel" placeholder="(49) 99999-9999"'), e.phone) +
+      '<button class="btn block" data-act="registerAssisted">Cadastrar paciente</button>' +
+      '<p class="disclaimer">O perfil também aparece neste aparelho. Se o paciente quiser usar o app, ele entra no próprio perfil e pode mudar a permissão do vínculo.</p></div>';
   };
 
   function tabbar() {
     const u = me();
-    if (!u || nav.id === 'T05' || nav.id === 'T02') return '';
-    const cur = nav.id === 'T11' ? 'T09' : nav.id;
+    if (!u || ['T02', 'T05', 'T14', 'T15'].includes(nav.id)) return '';
+    let cur = nav.id;
+    if (u.role === 'cuidador' && !['T09', 'T10', 'T08'].includes(cur)) cur = 'T09';
+    if (u.role === 'paciente' && ['T12', 'T13'].includes(cur)) cur = 'T08';
     const tabs = u.role === 'paciente'
       ? [['T03', 'Hoje', 'today', counts(dosesOf(u.id)).late], ['T04', 'Remédios', 'pill'], ['T06', 'Interações', 'alert', interactionsOf(u.id).length], ['T07', 'Cuidadores', 'users'], ['T08', 'Perfil', 'user']]
       : [['T09', 'Pacientes', 'users', patientsOf(u.id).reduce((s, p) => s + counts(dosesOf(p.id)).late, 0)], ['T10', 'Vincular', 'link'], ['T08', 'Perfil', 'user']];
@@ -357,6 +507,10 @@
     else if (sc.role === 'Cuidador' && (!u || u.role !== 'cuidador')) nav = { id: homeId(), p: {} };
     else if (nav.id === 'T08' && !u) nav = { id: 'T01', p: {} };
     else if ((nav.id === 'T01' || nav.id === 'T02') && u) S.sessionId = null;
+    // RN06: telas que alteram o tratamento exigem permissão; as de consulta exigem vínculo.
+    const t = target();
+    if (['T04', 'T05', 'T14'].includes(nav.id) && !(t && canManage(t.id))) nav = { id: homeId(), p: {} };
+    if (['T12', 'T13'].includes(nav.id) && !(t && canView(t.id))) nav = { id: homeId(), p: {} };
   }
   function render() {
     guard();
@@ -391,18 +545,21 @@
   const A = {};
   A.back = () => back();
   A.go = el => go(el.dataset.to);
+  A.goP = el => go(el.dataset.to, { pid: el.dataset.pid });
+  A.editRx = el => go('T14', { pid: target().id, id: el.dataset.id });
   A.tab = el => go(el.dataset.to, {}, { root: true });
   A.login = el => { S.sessionId = el.dataset.id; save(); go(homeId(), {}, { root: true }); };
   A.logout = () => { S.sessionId = null; save(); go('T01', {}, { root: true }); };
   A.role = el => { ui.form.role = el.dataset.v; render(); };
   A.font = el => { S.fontScale = +el.dataset.v; save(); render(); };
   A.filter = el => { ui.filter = el.dataset.v; render(); };
-  A.edit = el => go('T05', { id: el.dataset.id });
+  A.edit = el => go('T05', { id: el.dataset.id, pid: nav.p.pid });
   A.patient = el => go('T11', { id: el.dataset.id });
 
   // RF01 / RF02 — HU01
-  A.register = () => {
-    const f = ui.form, e = {};
+  // Valida nome, nascimento e telefone; devolve o nome normalizado ou null se houver erro.
+  function checkPerson(f) {
+    const e = {};
     const name = f.name.trim().replace(/\s+/g, ' ');
     if (name.length < 3 || name.split(' ').length < 2) e.name = 'Informe nome e sobrenome.';
     if (!f.birth) e.birth = 'Informe a data de nascimento.';
@@ -411,11 +568,27 @@
     const digits = f.phone.replace(/\D/g, '');
     if (f.phone && (digits.length < 10 || digits.length > 11)) e.phone = 'Use DDD + número, com 10 ou 11 dígitos.';
     ui.errs = e;
-    if (Object.keys(e).length) { render(); const bad = $('#app [aria-invalid="true"]'); if (bad) bad.focus(); return; }
+    if (Object.keys(e).length) { render(); const bad = $('#app [aria-invalid="true"]'); if (bad) bad.focus(); return null; }
+    return name;
+  }
+  A.register = () => {
+    const f = ui.form, name = checkPerson(f);
+    if (!name) return;
     const u = { id: nextId('u'), role: f.role, name: name, birth: f.birth, phone: f.phone.trim(), code: f.role === 'paciente' ? newCode() : '' };
     S.users.push(u); S.sessionId = u.id; save();
     go(homeId(), {}, { root: true });
     toast('Perfil criado. Bem-vindo, ' + first(name) + '!');
+  };
+  // RF14 — HU09: paciente assistido já nasce vinculado ao cuidador, com permissão de gerenciar.
+  A.registerAssisted = () => {
+    const f = ui.form, name = checkPerson(f);
+    if (!name) return;
+    const p = { id: nextId('u'), role: 'paciente', assisted: true, name: name, birth: f.birth, phone: f.phone.trim(), code: newCode() };
+    S.users.push(p);
+    S.links.push({ patientId: p.id, caregiverId: S.sessionId, since: today(), perm: 'gerenciar' });
+    save();
+    go('T11', { id: p.id }, { root: true }); stack = [{ id: 'T09', p: {} }];
+    toast(first(name) + ' cadastrado. Agora cadastre os medicamentos.');
   };
   function newCode() {
     const ch = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -424,18 +597,20 @@
     return c;
   }
 
-  // RF06 — HU03
+  // RF06 — HU03; RF13 — HU08: o cuidador gestor registra em nome do paciente.
   A.take = el => {
     const m = S.meds.find(x => x.id === el.dataset.med), t = el.dataset.time, nm = nowMin();
-    const late = toMin(t) < nm;
-    openSheet('<h2 id="sheet-title">Confirmar dose</h2><p><strong>' + esc(m.name) + ' ' + esc(m.dose) + '</strong> · ' + esc(m.form) + '</p>' +
-      '<p class="muted">Horário previsto: ' + t + (late ? ' (atrasada há ' + ago(nm - toMin(t)) + ')' : '') + '. A tomada será registrada hoje às <strong>' + fmt(nm) + '</strong>.</p>' +
-      '<div class="sheet-actions"><button class="btn block" data-act="confirmTake">Confirmar que tomei</button><button class="btn block secondary" data-act="closeSheet">Cancelar</button></div>',
+    if (!m || !canManage(m.patientId)) return;
+    const late = toMin(t) < nm, p = user(m.patientId), care = me().role === 'cuidador';
+    openSheet('<h2 id="sheet-title">' + (care ? 'Registrar dose de ' + esc(first(p.name)) : 'Confirmar dose') + '</h2><p><strong>' + esc(m.name) + ' ' + esc(m.dose) + '</strong> · ' + esc(m.form) + '</p>' +
+      '<p class="muted">Horário previsto: ' + t + (late ? ' (atrasada há ' + ago(nm - toMin(t)) + ')' : '') + '. A tomada será registrada hoje às <strong>' + fmt(nm) + '</strong>' + (care ? ', em seu nome' : '') + '.</p>' +
+      '<div class="sheet-actions"><button class="btn block" data-act="confirmTake">' + (care ? 'Confirmar que ' + esc(first(p.name)) + ' tomou' : 'Confirmar que tomei') + '</button><button class="btn block secondary" data-act="closeSheet">Cancelar</button></div>',
       { med: m, time: t });
   };
   A.confirmTake = () => {
     const c = sheetCtx, date = today();
-    const log = { id: nextId('l'), medId: c.med.id, patientId: c.med.patientId, date: date, time: c.time, takenAt: date + 'T' + fmt(nowMin()) };
+    if (!canManage(c.med.patientId)) return closeSheet();
+    const log = { id: nextId('l'), medId: c.med.id, patientId: c.med.patientId, date: date, time: c.time, takenAt: date + 'T' + fmt(nowMin()), by: S.sessionId };
     S.logs = S.logs.filter(l => !(l.medId === log.medId && l.date === date && l.time === log.time));
     S.logs.push(log); save(); closeSheet(); render();
     toast(c.med.name + ' registrado às ' + log.takenAt.slice(11), () => { S.logs = S.logs.filter(l => l.id !== log.id); save(); render(); });
@@ -457,7 +632,8 @@
     delete ui.errs.times; render();
   }
   A.saveMed = () => {
-    const f = ui.form, e = {}, u = me();
+    const f = ui.form, e = {}, u = target();
+    if (!u || !canManage(u.id)) return;
     const name = f.name.trim().replace(/\s+/g, ' '), dose = f.dose.trim();
     if (name.length < 2) e.name = 'Informe o nome do medicamento.';
     if (!dose) e.dose = 'Informe a dosagem, por exemplo 50 mg.';
@@ -465,33 +641,75 @@
     ui.errs = e;
     if (Object.keys(e).length) { render(); const bad = $('#app [aria-invalid="true"], #app .field.invalid'); if (bad) bad.scrollIntoView({ block: 'center' }); return; }
     const before = interactionsOf(u.id).map(x => x.ix);
-    let m = nav.p.id ? S.meds.find(x => x.id === nav.p.id) : null;
+    let m = nav.p.id ? S.meds.find(x => x.id === nav.p.id && x.patientId === u.id) : null;
     const isNew = !m;
-    if (isNew) { m = { id: nextId('m'), patientId: u.id }; S.meds.push(m); }
+    if (isNew) { m = { id: nextId('m'), patientId: u.id, since: today() }; S.meds.push(m); }
     const oldTimes = m.times || [];
     Object.assign(m, { name: name, dose: dose, form: f.form, times: f.times.slice(), notes: f.notes.trim() });
     // Horário removido deixa de ter registro no dia.
     S.logs = S.logs.filter(l => l.medId !== m.id || m.times.includes(l.time) || !oldTimes.includes(l.time));
     save();
     const fresh = interactionsOf(u.id).filter(x => (x.a.id === m.id || x.b.id === m.id) && !before.includes(x.ix));
-    go('T04', {}, { root: true });
+    const own = me().role === 'paciente';
+    toMedList();
     if (fresh.length) {
-      openSheet('<h2 id="sheet-title">Atenção a uma combinação</h2><p class="muted">' + esc(m.name) + ' foi salvo. O catálogo do aplicativo conhece ' + (fresh.length > 1 ? 'estas combinações' : 'esta combinação') + ' com outro medicamento seu:</p>' +
+      openSheet('<h2 id="sheet-title">Atenção a uma combinação</h2><p class="muted">' + esc(m.name) + ' foi salvo. O catálogo do aplicativo conhece ' + (fresh.length > 1 ? 'estas combinações' : 'esta combinação') + ' com outro medicamento ' + (own ? 'seu' : 'de ' + esc(first(u.name))) + ':</p>' +
         fresh.map(x => ixCard(x.a.name, x.b.name, x.ix)).join('') + DISCLAIMER +
-        '<div class="sheet-actions"><button class="btn block" data-act="sheetGo" data-to="T06">Ver todas as interações</button><button class="btn block secondary" data-act="closeSheet">Entendi</button></div>');
+        '<div class="sheet-actions">' + (own ? '<button class="btn block" data-act="sheetGo" data-to="T06">Ver todas as interações</button>' : '') + '<button class="btn block secondary" data-act="closeSheet">Entendi</button></div>');
     } else toast(isNew ? name + ' cadastrado' : 'Alterações salvas');
   };
+  // Volta para a lista de medicamentos: pela barra (paciente) ou pela pilha T09 → T11 → T04 (cuidador).
+  function toMedList() {
+    if (me().role === 'paciente') return go('T04', {}, { root: true });
+    const pid = target().id;
+    stack = [{ id: 'T09', p: {} }, { id: 'T11', p: { id: pid } }];
+    go('T04', { pid: pid }, { replace: true });
+  }
   A.sheetGo = el => { closeSheet(); go(el.dataset.to, {}, { root: true }); };
   A.askDelete = () => {
     const m = S.meds.find(x => x.id === nav.p.id);
-    openSheet('<h2 id="sheet-title">Excluir ' + esc(m.name) + '?</h2><p class="muted">O medicamento e seus horários saem da sua agenda. Os cuidadores também deixam de ver essas doses.</p>' +
+    openSheet('<h2 id="sheet-title">Excluir ' + esc(m.name) + '?</h2><p class="muted">O medicamento, seus horários e o histórico de doses saem da agenda. Os cuidadores também deixam de ver essas doses.</p>' +
       '<div class="sheet-actions"><button class="btn block danger" data-act="confirmDelete">Excluir medicamento</button><button class="btn block secondary" data-act="closeSheet">Cancelar</button></div>');
   };
   A.confirmDelete = () => {
     const m = S.meds.find(x => x.id === nav.p.id);
+    if (!m || !canManage(m.patientId)) return closeSheet();
     S.meds = S.meds.filter(x => x.id !== m.id);
     S.logs = S.logs.filter(l => l.medId !== m.id);
-    save(); closeSheet(); go('T04', {}, { root: true }); toast(m.name + ' excluído');
+    S.rx.forEach(r => { r.medIds = r.medIds.filter(id => id !== m.id); });
+    save(); closeSheet(); toMedList(); toast(m.name + ' excluído');
+  };
+
+  // RF11 — RN07 — HU07
+  A.saveRx = () => {
+    const f = ui.form, e = {}, p = target();
+    if (!p || !canManage(p.id)) return;
+    const doctor = f.doctor.trim().replace(/\s+/g, ' ');
+    if (doctor.length < 3) e.doctor = 'Informe o nome do médico ou da médica.';
+    if (!f.issued) e.issued = 'Informe a data da receita.';
+    else if (f.issued > today()) e.issued = 'A data não pode estar no futuro.';
+    if (!f.validUntil) e.validUntil = 'Informe até quando vale.';
+    else if (f.issued && f.validUntil < f.issued) e.validUntil = 'A validade deve ser depois da data da receita.';
+    if (medsOf(p.id).length && !f.medIds.length) e.medIds = 'Marque pelo menos um medicamento.';
+    ui.errs = e;
+    if (Object.keys(e).length) { render(); const bad = $('#app [aria-invalid="true"], #app .field.invalid'); if (bad) bad.scrollIntoView({ block: 'center' }); return; }
+    let r = nav.p.id ? S.rx.find(x => x.id === nav.p.id && x.patientId === p.id) : null;
+    const isNew = !r;
+    if (isNew) { r = { id: nextId('r'), patientId: p.id }; S.rx.push(r); }
+    Object.assign(r, { doctor: doctor, crm: f.crm.trim(), issued: f.issued, validUntil: f.validUntil, medIds: f.medIds.slice(), notes: f.notes.trim() });
+    save(); back();
+    toast(isNew ? 'Receita cadastrada' : 'Receita atualizada');
+  };
+  A.askDeleteRx = () => {
+    const r = S.rx.find(x => x.id === nav.p.id);
+    openSheet('<h2 id="sheet-title">Excluir receita?</h2><p class="muted">A receita de ' + esc(r.doctor) + ', emitida em ' + br(r.issued) + ', sai da lista.</p>' +
+      '<div class="sheet-actions"><button class="btn block danger" data-act="confirmDeleteRx">Excluir receita</button><button class="btn block secondary" data-act="closeSheet">Cancelar</button></div>');
+  };
+  A.confirmDeleteRx = () => {
+    const r = S.rx.find(x => x.id === nav.p.id);
+    if (!r || !canManage(r.patientId)) return closeSheet();
+    S.rx = S.rx.filter(x => x.id !== r.id);
+    save(); closeSheet(); back(); toast('Receita excluída');
   };
 
   // RF09 — RN05 — HU05
@@ -520,9 +738,9 @@
     else if (!p) ui.errs = { code: 'Nenhum paciente encontrado com esse código. Confira com o paciente.' };
     else if (S.links.some(l => l.patientId === p.id && l.caregiverId === u.id)) ui.errs = { code: 'Você já acompanha ' + p.name + '. O mesmo vínculo não pode ser criado duas vezes.' };
     else {
-      S.links.push({ patientId: p.id, caregiverId: u.id, since: today() }); save();
+      S.links.push({ patientId: p.id, caregiverId: u.id, since: today(), perm: 'consultar' }); save();
       go('T11', { id: p.id }, { root: true }); stack = [{ id: 'T09', p: {} }];
-      return toast('Agora você acompanha ' + p.name);
+      return toast('Agora você acompanha ' + p.name + ' (consulta)');
     }
     render();
   };
@@ -530,6 +748,19 @@
     const c = user(el.dataset.id);
     openSheet('<h2 id="sheet-title">Remover ' + esc(c.name) + '?</h2><p class="muted">Essa pessoa deixa de ver seus medicamentos e doses. Para voltar, ela precisa do seu código de novo.</p>' +
       '<div class="sheet-actions"><button class="btn block danger" data-act="confirmUnlink">Remover vínculo</button><button class="btn block secondary" data-act="closeSheet">Cancelar</button></div>', { id: c.id });
+  };
+  // RF12: o paciente define se o cuidador só consulta ou também gerencia. Liberar gerência pede confirmação.
+  A.perm = el => {
+    const c = user(el.dataset.id), l = linkOf(S.sessionId, c.id);
+    if (!l || l.perm === el.dataset.v) return;
+    if (el.dataset.v === 'consultar') { l.perm = 'consultar'; save(); render(); return toast(first(c.name) + ' agora só consulta'); }
+    openSheet('<h2 id="sheet-title">Permitir que ' + esc(first(c.name)) + ' gerencie?</h2><p class="muted">' + esc(c.name) + ' poderá cadastrar, editar e excluir seus medicamentos e receitas e registrar doses em seu nome. Você pode voltar para "Consultar" quando quiser.</p>' +
+      '<div class="sheet-actions"><button class="btn block" data-act="confirmPerm">Permitir gerenciar</button><button class="btn block secondary" data-act="closeSheet">Cancelar</button></div>', { id: c.id });
+  };
+  A.confirmPerm = () => {
+    const c = user(sheetCtx.id), l = linkOf(S.sessionId, c.id);
+    if (l) l.perm = 'gerenciar';
+    save(); closeSheet(); render(); toast(first(c.name) + ' agora pode gerenciar');
   };
   A.confirmUnlink = () => {
     const c = user(sheetCtx.id);
@@ -564,12 +795,16 @@
     const el = e.target;
     if (el.dataset.f && ui.form) ui.form[el.dataset.f] = el.value;
     if (el.dataset.change === 'freq' && el.value) fillFreq(+el.value);
+    if (el.dataset.rxmed && ui.form) {
+      const ids = ui.form.medIds.filter(id => id !== el.dataset.rxmed);
+      ui.form.medIds = el.checked ? ids.concat(el.dataset.rxmed) : ids;
+    }
   });
   phone.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet();
     if (e.key === 'Enter' && e.target.matches('#app input')) {
       e.preventDefault();
-      const map = { T02: 'register', T10: 'link' };
+      const map = { T02: 'register', T10: 'link', T15: 'registerAssisted' };
       if (e.target.id === 'f-newtime') A.addTime();
       else if (map[nav.id]) A[map[nav.id]]();
     }
@@ -602,8 +837,21 @@
     if (sc.role === 'Paciente' && !pick('paciente')) return go('T02', {}, { root: true });
     if (sc.role === 'Cuidador' && !pick('cuidador')) return go('T02', {}, { root: true });
     if (id === 'T08' && !me()) pick('paciente');
+    // Telas do tratamento: o cuidador abre as do primeiro paciente que ele pode ver/gerenciar; sem isso, entra um paciente.
+    const PARENT = { T05: 'T04', T14: 'T13' };
+    if (['T04', 'T05', 'T12', 'T13', 'T14'].includes(id)) {
+      const u = me(), needManage = ['T04', 'T05', 'T14'].includes(id);
+      const l = u && u.role === 'cuidador' && S.links.find(x => x.caregiverId === u.id && (!needManage || x.perm === 'gerenciar'));
+      if (l) {
+        stack = [{ id: 'T09', p: {} }, { id: 'T11', p: { id: l.patientId } }].concat(PARENT[id] ? [{ id: PARENT[id], p: { pid: l.patientId } }] : []);
+        save(); nav = { id: id, p: { pid: l.patientId } }; ui.form = null; ui.errs = {}; ui.filter = 'all'; return render();
+      }
+      pick('paciente');
+      save();
+      stack = id === 'T05' ? [{ id: 'T04', p: {} }] : id === 'T04' ? [] : [{ id: 'T08', p: {} }].concat(id === 'T14' ? [{ id: 'T13', p: {} }] : []);
+      nav = { id: id, p: {} }; ui.form = null; ui.errs = {}; ui.filter = 'all'; return render();
+    }
     save();
-    if (id === 'T05') { stack = [{ id: 'T04', p: {} }]; nav = { id: 'T05', p: {} }; ui.form = null; ui.errs = {}; return render(); }
     if (id === 'T11') {
       const p = patientsOf(S.sessionId)[0];
       if (!p) return go('T10', {}, { root: true });
@@ -628,7 +876,7 @@
   setInterval(() => {
     const m = nowMin();
     if (m === lastMin) return;
-    const busy = !$('#sheet').hidden || ['T02', 'T05', 'T10'].includes(nav.id) || (document.activeElement && document.activeElement.closest('#app'));
+    const busy = !$('#sheet').hidden || ['T02', 'T05', 'T10', 'T14', 'T15'].includes(nav.id) || (document.activeElement && document.activeElement.closest('#app'));
     if (busy) tickClock(); else { const st = $('#app').scrollTop; render(); $('#app').scrollTop = st; }
   }, 10000);
 
@@ -660,14 +908,16 @@
   const OBJECTIVES = [
     ['Organizar o tratamento', ['RF01', 'RF03', 'RF04'], ['HU01', 'HU02']],
     ['Controlar doses', ['RF05', 'RF06', 'RF07'], ['HU03']],
-    ['Apoiar cuidadores', ['RF02', 'RF08'], ['HU04']],
-    ['Informar sobre interações', ['RF09'], ['HU05']]
+    ['Apoiar cuidadores', ['RF02', 'RF08', 'RF12', 'RF13', 'RF14'], ['HU04', 'HU08', 'HU09']],
+    ['Informar sobre interações', ['RF09'], ['HU05']],
+    ['Acompanhar a adesão', ['RF10'], ['HU06']],
+    ['Organizar receitas', ['RF11'], ['HU07']]
   ];
   function screensFor(refs) { return D.SCREENS.filter(s => refs.some(r => s.refs.includes(r))).map(s => s.id); }
   const openBtn = id => '<button class="open-screen mono" data-jump="' + id + '">' + id + '</button>';
 
   function renderTrace() {
-    const lanes = [['Entrada', ['T01', 'T02']], ['Paciente', ['T03', 'T04', 'T05', 'T06', 'T07', 'T08']], ['Cuidador', ['T09', 'T10', 'T11', 'T08']]];
+    const lanes = [['Entrada', ['T01', 'T02']], ['Paciente', ['T03', 'T04', 'T05', 'T06', 'T07', 'T08', 'T12', 'T13', 'T14']], ['Cuidador', ['T09', 'T10', 'T15', 'T11', 'T04', 'T05', 'T12', 'T13', 'T14', 'T08']]];
     const rows = Object.keys(D.REQS).filter(k => /^(RF|RNF0[234]|RN0|HU)/.test(k));
     $('#view-trace').innerHTML =
       '<div class="doc-head"><h1>Telas e rastreabilidade</h1><p>Identificação das telas do protótipo, fluxo de navegação e relação com histórias de usuário e requisitos da E2. Clique em um código de tela para abri-la no celular.</p></div>' +

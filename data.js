@@ -63,6 +63,11 @@ window.DD_DATA = (function () {
     RF07: 'Identificar doses atrasadas',
     RF08: 'Permitir vincular pacientes e cuidadores por código',
     RF09: 'Exibir interações conhecidas entre medicamentos cadastrados',
+    RF10: 'Exibir o histórico de doses tomadas e não tomadas',
+    RF11: 'Permitir cadastrar, editar e excluir receitas médicas',
+    RF12: 'Permitir ao paciente definir a permissão do vínculo (consultar ou gerenciar)',
+    RF13: 'Permitir ao cuidador gestor gerenciar medicamentos e registrar doses em nome do paciente',
+    RF14: 'Permitir ao cuidador cadastrar um paciente assistido',
     RNF01: 'Executar em dispositivos Android compatíveis',
     RNF02: 'Manter as informações após o fechamento do aplicativo',
     RNF03: 'Textos legíveis e navegação compreensível',
@@ -72,11 +77,17 @@ window.DD_DATA = (function () {
     RN03: 'Dose sem confirmação e com horário ultrapassado é atrasada',
     RN04: 'Um paciente não vincula duas vezes o mesmo cuidador',
     RN05: 'Alertas correspondem às combinações do catálogo',
+    RN06: 'Só o paciente ou o cuidador com permissão de gerenciar altera o tratamento',
+    RN07: 'Receita com validade ultrapassada é vencida',
     HU01: 'Cadastro de paciente',
     HU02: 'Cadastro de medicamento',
     HU03: 'Confirmação de dose',
     HU04: 'Acompanhamento pelo cuidador',
-    HU05: 'Consulta de interações'
+    HU05: 'Consulta de interações',
+    HU06: 'Histórico de doses',
+    HU07: 'Receitas médicas',
+    HU08: 'Gestão do tratamento pelo cuidador',
+    HU09: 'Paciente assistido'
   };
 
   // Registro de telas: fonte única para o painel, a matriz de rastreabilidade e o fluxo.
@@ -84,14 +95,18 @@ window.DD_DATA = (function () {
     { id: 'T01', name: 'Boas-vindas', role: 'Entrada', desc: 'Escolha de um perfil salvo no aparelho ou criação de um novo.', refs: ['RF01', 'RF02', 'RNF02'] },
     { id: 'T02', name: 'Cadastro de perfil', role: 'Entrada', desc: 'Cadastro de paciente ou cuidador com validação dos campos obrigatórios.', refs: ['HU01', 'RF01', 'RF02'] },
     { id: 'T03', name: 'Hoje', role: 'Paciente', desc: 'Doses do dia por período, progresso, próxima dose, confirmação e destaque de atrasos.', refs: ['HU03', 'RF05', 'RF06', 'RF07', 'RN03'] },
-    { id: 'T04', name: 'Meus medicamentos', role: 'Paciente', desc: 'Lista dos medicamentos do paciente com horários e acesso à edição.', refs: ['HU02', 'RF03', 'RN01'] },
-    { id: 'T05', name: 'Cadastro de medicamento', role: 'Paciente', desc: 'Inclusão, edição e exclusão de medicamento com um ou mais horários.', refs: ['HU02', 'RF03', 'RF04', 'RN01', 'RN02', 'RN05'] },
+    { id: 'T04', name: 'Medicamentos', role: 'Paciente / Cuidador', desc: 'Lista dos medicamentos do paciente com horários e acesso à edição. O cuidador gestor também acessa.', refs: ['HU02', 'HU08', 'RF03', 'RF13', 'RN01', 'RN06'] },
+    { id: 'T05', name: 'Cadastro de medicamento', role: 'Paciente / Cuidador', desc: 'Inclusão, edição e exclusão de medicamento com um ou mais horários, pelo paciente ou pelo cuidador gestor.', refs: ['HU02', 'HU08', 'RF03', 'RF04', 'RF13', 'RN01', 'RN02', 'RN05', 'RN06'] },
     { id: 'T06', name: 'Interações', role: 'Paciente', desc: 'Combinações do catálogo encontradas entre os medicamentos cadastrados e consulta avulsa.', refs: ['HU05', 'RF09', 'RN05'] },
-    { id: 'T07', name: 'Meus cuidadores', role: 'Paciente', desc: 'Código de vínculo do paciente e lista de cuidadores vinculados.', refs: ['RF08', 'RN04'] },
-    { id: 'T08', name: 'Perfil e acessibilidade', role: 'Paciente / Cuidador', desc: 'Dados do perfil, tamanho do texto, funcionalidades futuras e troca de perfil.', refs: ['RNF03', 'RNF04'] },
-    { id: 'T09', name: 'Painel do cuidador', role: 'Cuidador', desc: 'Pacientes vinculados com resumo do dia e alerta de doses atrasadas.', refs: ['HU04', 'RF07'] },
+    { id: 'T07', name: 'Meus cuidadores', role: 'Paciente', desc: 'Código de vínculo, cuidadores vinculados e permissão de cada um: consultar ou gerenciar.', refs: ['RF08', 'RF12', 'RN04', 'RN06'] },
+    { id: 'T08', name: 'Perfil e acessibilidade', role: 'Paciente / Cuidador', desc: 'Dados do perfil, tamanho do texto, acesso ao histórico e às receitas e troca de perfil.', refs: ['RNF03', 'RNF04'] },
+    { id: 'T09', name: 'Painel do cuidador', role: 'Cuidador', desc: 'Pacientes vinculados com resumo do dia, permissão de cada vínculo e alerta de doses atrasadas.', refs: ['HU04', 'RF07', 'RF12'] },
     { id: 'T10', name: 'Vincular paciente', role: 'Cuidador', desc: 'Vínculo com um paciente a partir do código, sem duplicidade.', refs: ['RF08', 'RN04'] },
-    { id: 'T11', name: 'Acompanhamento do paciente', role: 'Cuidador', desc: 'Doses do dia do paciente selecionado, com filtro de atrasadas.', refs: ['HU04', 'RF05', 'RF07', 'RN03'] }
+    { id: 'T11', name: 'Acompanhamento do paciente', role: 'Cuidador', desc: 'Doses do dia do paciente, com filtros. Com permissão de gerenciar, o cuidador registra doses em nome do paciente.', refs: ['HU04', 'HU08', 'RF05', 'RF06', 'RF07', 'RF13', 'RN03', 'RN06'] },
+    { id: 'T12', name: 'Histórico de doses', role: 'Paciente / Cuidador', desc: 'Doses dos últimos 7 dias, tomadas e não tomadas, com adesão e quem registrou cada dose.', refs: ['HU06', 'RF10', 'RN03'] },
+    { id: 'T13', name: 'Receitas médicas', role: 'Paciente / Cuidador', desc: 'Receitas do paciente com médico, medicamentos e validade, destacando as vencidas.', refs: ['HU07', 'RF11', 'RN07'] },
+    { id: 'T14', name: 'Cadastro de receita', role: 'Paciente / Cuidador', desc: 'Inclusão, edição e exclusão de receita pelo paciente ou pelo cuidador gestor.', refs: ['HU07', 'RF11', 'RN06', 'RN07'] },
+    { id: 'T15', name: 'Paciente assistido', role: 'Cuidador', desc: 'Cadastro, pelo cuidador, de um paciente que precisa de ajuda para usar o aplicativo, já vinculado com permissão de gerenciar.', refs: ['HU09', 'RF01', 'RF14', 'RN06'] }
   ];
 
   const FLOW = [
@@ -109,6 +124,16 @@ window.DD_DATA = (function () {
     ['T09', 'T10', 'Toca em "Vincular paciente"'],
     ['T10', 'T11', 'Vínculo realizado'],
     ['T08', 'T01', 'Toca em "Trocar de perfil"'],
+    ['T08', 'T12', 'Toca em "Histórico de doses"'],
+    ['T08', 'T13', 'Toca em "Receitas médicas"'],
+    ['T13', 'T14', 'Toca em "Nova receita" ou em uma receita'],
+    ['T14', 'T13', 'Salva ou exclui a receita'],
+    ['T07', 'T07', 'Define a permissão do cuidador: consultar ou gerenciar'],
+    ['T11', 'T04', 'Toca em "Medicamentos" (permissão de gerenciar)'],
+    ['T11', 'T12', 'Toca em "Histórico"'],
+    ['T11', 'T13', 'Toca em "Receitas"'],
+    ['T09', 'T15', 'Toca em "Cadastrar paciente assistido"'],
+    ['T15', 'T11', 'Conclui o cadastro do paciente assistido'],
     ['Barra', 'T03 · T04 · T06 · T07 · T08', 'Navegação inferior do paciente'],
     ['Barra', 'T09 · T10 · T08', 'Navegação inferior do cuidador']
   ];
@@ -121,7 +146,12 @@ window.DD_DATA = (function () {
     { id: 'V4', text: 'Diga quantas doses estão atrasadas hoje.', refs: 'RF07 · T03', ok: 'Participante identifica o número correto sem ajuda.' },
     { id: 'V5', text: 'Como cuidador, vincule a paciente usando o código dela.', refs: 'RF08 · T10', ok: 'Paciente aparece no painel do cuidador.' },
     { id: 'V6', text: 'Como cuidador, encontre as doses atrasadas da paciente.', refs: 'HU04 · T11', ok: 'Participante abre o filtro de atrasadas.' },
-    { id: 'V7', text: 'Verifique se algum medicamento da paciente combina mal com outro.', refs: 'HU05 · T06', ok: 'Participante lê a gravidade e a recomendação.' }
+    { id: 'V7', text: 'Verifique se algum medicamento da paciente combina mal com outro.', refs: 'HU05 · T06', ok: 'Participante lê a gravidade e a recomendação.' },
+    { id: 'V8', text: 'Diga quantas doses você deixou de tomar nos últimos 7 dias.', refs: 'HU06 · T12', ok: 'Participante encontra o histórico e informa o número correto.' },
+    { id: 'V9', text: 'Cadastre uma receita da Losartana válida por 6 meses.', refs: 'HU07 · T14', ok: 'Receita aparece na lista como válida, com o medicamento.' },
+    { id: 'V10', text: 'Como paciente, permita que sua cuidadora gerencie o tratamento.', refs: 'RF12 · T07', ok: 'Permissão da cuidadora muda para Gerenciar.' },
+    { id: 'V11', text: 'Como cuidador, registre a dose atrasada da paciente.', refs: 'HU08 · T11', ok: 'Dose aparece como tomada, registrada pelo cuidador.' },
+    { id: 'V12', text: 'Como cuidador, cadastre um paciente que precisa de ajuda para usar o app.', refs: 'HU09 · T15', ok: 'Paciente aparece no painel do cuidador, marcado como assistido.' }
   ];
 
   function pad(n) { return String(n).padStart(2, '0'); }
@@ -150,23 +180,38 @@ window.DD_DATA = (function () {
     ];
     const missed = { 'm3@08:00': 1, 'm5@14:00': 1, 'm8@08:00': 1 };
     const date = ymd(now);
+    const dayOff = function (k) { const d = new Date(now); d.setDate(d.getDate() + k); return ymd(d); };
+    meds.forEach(function (m) { m.since = dayOff(-30); });
     const logs = [];
     let n = 0;
-    meds.forEach(function (m) {
-      m.times.forEach(function (t) {
-        const tm = +t.slice(0, 2) * 60 + +t.slice(3);
-        if (tm < nowMin && !missed[m.id + '@' + t]) {
-          const taken = Math.min(tm + 3 + (n * 7) % 14, nowMin);
-          logs.push({ id: 'l' + (++n), medId: m.id, patientId: m.patientId, date: date, time: t, takenAt: date + 'T' + pad(Math.floor(taken / 60)) + ':' + pad(taken % 60) });
-        }
+    // Hoje e os 6 dias anteriores; nos dias passados algumas doses ficam sem registro para o histórico.
+    for (let k = 0; k < 7; k++) {
+      const day = dayOff(-k);
+      meds.forEach(function (m) {
+        m.times.forEach(function (t) {
+          const tm = +t.slice(0, 2) * 60 + +t.slice(3);
+          const skip = k === 0 ? (tm >= nowMin || missed[m.id + '@' + t]) : (n * 7 + k) % 11 === 0;
+          n++;
+          if (skip) return;
+          const taken = k === 0 ? Math.min(tm + 3 + (n * 7) % 14, nowMin) : Math.min(tm + 3 + (n * 7) % 14, 1439);
+          // A cuidadora registra a Metformina da Maria (gestão pelo cuidador).
+          logs.push({ id: 'l' + n, medId: m.id, patientId: m.patientId, date: day, time: t, takenAt: day + 'T' + pad(Math.floor(taken / 60)) + ':' + pad(taken % 60), by: m.id === 'm2' ? 'u3' : m.patientId });
+        });
       });
-    });
+    }
+    const rx = [
+      { id: 'r1', patientId: 'u1', doctor: 'Dra. Carla Menezes', crm: 'CRM-SC 12345', issued: dayOff(-40), validUntil: dayOff(140), medIds: ['m2', 'm3'], notes: 'Uso contínuo. Retorno em 6 meses.' },
+      { id: 'r2', patientId: 'u1', doctor: 'Dr. Paulo Reis', crm: 'CRM-SC 23456', issued: dayOff(-172), validUntil: dayOff(8), medIds: ['m6'], notes: '' },
+      { id: 'r3', patientId: 'u2', doctor: 'Dra. Helena Duarte', crm: 'CRM-SC 34567', issued: dayOff(-185), validUntil: dayOff(-5), medIds: ['m9'], notes: 'Controle de INR mensal.' }
+    ];
     return {
-      v: 1,
+      v: 2,
       users: users,
       meds: meds,
       logs: logs,
-      links: [{ patientId: 'u1', caregiverId: 'u3', since: date }, { patientId: 'u2', caregiverId: 'u3', since: date }],
+      rx: rx,
+      // perm: 'consultar' (só vê) ou 'gerenciar' (altera o tratamento e registra doses).
+      links: [{ patientId: 'u1', caregiverId: 'u3', since: date, perm: 'gerenciar' }, { patientId: 'u2', caregiverId: 'u3', since: date, perm: 'consultar' }],
       sessionId: null,
       fontScale: 1,
       seq: 100

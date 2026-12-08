@@ -235,7 +235,34 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .menu { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
 .menu-item { display: flex; align-items: center; justify-content: space-between; gap: .8em; padding: .85em 1em; border-bottom: 1px solid var(--line); }
 .menu-item:last-child { border-bottom: 0; }
-.soon { font-size: .72em; font-weight: 700; background: var(--surface-2); color: var(--muted); border-radius: 6px; padding: .15em .5em; }
+button.menu-item { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; }
+button.menu-item:last-child { border-bottom: 0; }
+button.menu-item:hover { background: var(--surface-2); }
+.menu-item .grow { flex: 1; font-weight: 600; }
+.mi-ico { width: 2em; height: 2em; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+.mi-ico svg { width: 1.2em; height: 1.2em; }
+
+/* Permissões do vínculo */
+.care-row { flex-wrap: wrap; }
+.perm { flex-basis: 100%; display: flex; flex-direction: column; gap: .35em; }
+
+/* Histórico */
+.day { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.day summary { display: flex; align-items: center; gap: .6em; padding: .8em 1em; cursor: pointer; text-transform: capitalize; }
+.day summary .grow { flex: 1; }
+.day[open] summary { border-bottom: 1px solid var(--line); }
+.hrow { display: grid; grid-template-columns: 3.2em 1fr auto; gap: .6em; align-items: center; padding: .55em 1em; border-bottom: 1px solid var(--line); font-size: .92em; }
+.hrow:last-child { border-bottom: 0; }
+.hrow .t { font-weight: 700; font-variant-numeric: tabular-nums; }
+.hrow.miss { background: linear-gradient(90deg, var(--late-soft), var(--surface) 70%); }
+.hrow .state { text-align: right; }
+
+/* Acompanhamento e receitas */
+.quick { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .5em; }
+.quick .btn { padding: .55em .4em; gap: .35em; }
+.checks { display: flex; flex-direction: column; gap: .4em; }
+.check-row { display: flex; gap: .6em; align-items: center; background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: .6em .8em; cursor: pointer; }
+.check-row input { width: 1.2em; height: 1.2em; accent-color: var(--accent); flex: none; }
 
 /* Cuidador */
 .patient { display: flex; flex-direction: column; gap: .6em; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: .9em; width: 100%; text-align: left; }
